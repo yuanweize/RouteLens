@@ -3,6 +3,7 @@ package storage
 import (
 	"fmt"
 	"os"
+	"sort"
 	"time"
 )
 
@@ -18,11 +19,27 @@ func (d *DB) GetHistory(target string, start, end time.Time) ([]MonitorRecord, e
 
 	err := d.conn.Model(&MonitorRecord{}).
 		Select("id, created_at, target, latency_ms, packet_loss, speed_up, speed_down"). // Exclude TraceJson
-		Where("target = ? AND created_at BETWEEN ? AND ?", target, start.Local(), end.Local()).
-		Order("created_at asc").
+		Where("target = ? AND julianday(created_at) BETWEEN julianday(?) AND julianday(?)", target, start.UTC(), end.UTC()).
 		Find(&records).Error
+	if err != nil {
+		return records, err
+	}
 
-	return records, err
+	// SQLite's date functions normalize offsets but round sub-millisecond
+	// timestamps. Filter and order by the decoded instants for exact bounds.
+	filtered := records[:0]
+	for _, record := range records {
+		if !record.CreatedAt.Before(start) && !record.CreatedAt.After(end) {
+			filtered = append(filtered, record)
+		}
+	}
+	sort.Slice(filtered, func(i, j int) bool {
+		if filtered[i].CreatedAt.Equal(filtered[j].CreatedAt) {
+			return filtered[i].ID < filtered[j].ID
+		}
+		return filtered[i].CreatedAt.Before(filtered[j].CreatedAt)
+	})
+	return filtered, nil
 }
 
 // GetRecordDetail fetches the full record including TraceJson by ID
