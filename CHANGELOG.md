@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.4.0](https://github.com/yuanweize/RouteLens/compare/v2.3.0...v2.4.0) (2026-12-08)
+
+
+### Features
+
+* **community:** add dependabot configuration and issue forms ([#50](https://github.com/yuanweize/RouteLens/issues/50)) ([74ec09a](https://github.com/yuanweize/RouteLens/commit/74ec09ac66785e3c0975b48a1207e032290730aa))
+
+
+### Bug Fixes
+
+* persist disabled targets and query history across time zones ([#65](https://github.com/yuanweize/RouteLens/issues/65)) ([0e48bda](https://github.com/yuanweize/RouteLens/commit/0e48bda277448fb9670ea652991c503f395ca5b9))
+* **security:** add workflow permissions and update security SLA ([#55](https://github.com/yuanweize/RouteLens/issues/55)) ([ab1e814](https://github.com/yuanweize/RouteLens/commit/ab1e814c9af627ed1fd0e41934a7a14c376d9855))
+* **security:** update cross-spawn to patched 7.1.2 ([#74](https://github.com/yuanweize/RouteLens/issues/74)) ([53e48eb](https://github.com/yuanweize/RouteLens/commit/53e48eb71339bb419f5ad78b03c9bd25c69bd59b))
+* **security:** update Go crypto dependencies to patched versions ([#66](https://github.com/yuanweize/RouteLens/issues/66)) ([047d354](https://github.com/yuanweize/RouteLens/commit/047d354820ab67b3e26170ffbeb84eb6a0efcd80))
+
 ## [2.3.0](https://github.com/yuanweize/RouteLens/compare/v2.2.5...v2.3.0) (2026-09-11)
 
 
