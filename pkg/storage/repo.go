@@ -3,6 +3,7 @@ package storage
 import (
 	"fmt"
 	"os"
+	"sort"
 	"time"
 )
 
@@ -18,11 +19,27 @@ func (d *DB) GetHistory(target string, start, end time.Time) ([]MonitorRecord, e
 
 	err := d.conn.Model(&MonitorRecord{}).
 		Select("id, created_at, target, latency_ms, packet_loss, speed_up, speed_down"). // Exclude TraceJson
-		Where("target = ? AND created_at BETWEEN ? AND ?", target, start, end).
-		Order("created_at asc").
+		Where("target = ? AND julianday(created_at) BETWEEN julianday(?) AND julianday(?)", target, start.UTC(), end.UTC()).
 		Find(&records).Error
+	if err != nil {
+		return records, err
+	}
 
-	return records, err
+	// SQLite's date functions normalize offsets but round sub-millisecond
+	// timestamps. Filter and order by the decoded instants for exact bounds.
+	filtered := records[:0]
+	for _, record := range records {
+		if !record.CreatedAt.Before(start) && !record.CreatedAt.After(end) {
+			filtered = append(filtered, record)
+		}
+	}
+	sort.Slice(filtered, func(i, j int) bool {
+		if filtered[i].CreatedAt.Equal(filtered[j].CreatedAt) {
+			return filtered[i].ID < filtered[j].ID
+		}
+		return filtered[i].CreatedAt.Before(filtered[j].CreatedAt)
+	})
+	return filtered, nil
 }
 
 // GetRecordDetail fetches the full record including TraceJson by ID
@@ -134,12 +151,13 @@ func (d *DB) CreateTarget(t *Target) error {
 }
 
 // UpdateTarget updates an existing target by ID.
-// Only updates non-zero fields to avoid overwriting with defaults.
+// Update the editable fields explicitly, including false and empty values.
+// Probe errors are managed separately by the monitoring service.
 func (d *DB) UpdateTarget(t *Target) error {
 	if t.ID == 0 {
 		return fmt.Errorf("cannot update target without ID")
 	}
-	return d.conn.Model(t).Updates(t).Error
+	return d.conn.Model(t).Select("name", "address", "desc", "enabled", "probe_type", "probe_config").Updates(t).Error
 }
 
 // SaveTarget creates or updates a target based on whether ID is set.

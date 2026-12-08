@@ -190,3 +190,96 @@ func TestCleanOldRecords(t *testing.T) {
 		t.Fatalf("expected 1 history record, got %d", len(history))
 	}
 }
+
+func TestUpdateTargetPersistsFalseAndPreservesProbeError(t *testing.T) {
+	db, _ := setupTestDB(t)
+	defer db.Close()
+	target := &Target{Name: "Example", Address: "example.com", Desc: "old", Enabled: true, ProbeType: ProbeModeICMP}
+	if err := db.CreateTarget(target); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpdateTargetError(target.Address, "probe failed"); err != nil {
+		t.Fatal(err)
+	}
+	target.Enabled = false
+	target.Desc = ""
+	if err := db.UpdateTarget(target); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetTargetByID(target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Enabled || got.Desc != "" || got.LastError != "probe failed" || got.LastErrorAt == nil {
+		t.Fatalf("unexpected updated target: %+v", got)
+	}
+}
+
+func TestHistoryUTCQueryMatchesLocalStoredRecord(t *testing.T) {
+	original := time.Local
+	time.Local = time.FixedZone("TestLocal", 3600)
+	defer func() { time.Local = original }()
+	db, _ := setupTestDB(t)
+	defer db.Close()
+	stamp := time.Date(2026, 12, 8, 13, 30, 0, 0, time.Local)
+	if err := db.SaveRecord(&MonitorRecord{CreatedAt: stamp, Target: "example.com", LatencyMs: 2}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.GetHistory("example.com", stamp.Add(-time.Minute).UTC(), stamp.Add(time.Minute).UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("expected one record in equivalent UTC bounds, got %d", len(rows))
+	}
+}
+
+func TestHistoryAcrossDSTFallback(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := time.Local
+	time.Local = loc
+	defer func() { time.Local = original }()
+	db, _ := setupTestDB(t)
+	defer db.Close()
+	parse := func(value string) time.Time {
+		t.Helper()
+		stamp, err := time.Parse(time.RFC3339, value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stamp
+	}
+	for _, value := range []string{"2026-10-25T02:30:00+02:00", "2026-10-25T02:50:00+02:00", "2026-10-25T02:00:00+01:00", "2026-10-25T02:20:00+01:00"} {
+		if err := db.SaveRecord(&MonitorRecord{CreatedAt: parse(value).In(loc), Target: "example.com", LatencyMs: 2}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := db.GetHistory("example.com", parse("2026-10-25T01:45:00+01:00"), parse("2026-10-25T02:15:00+01:00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || !rows[0].CreatedAt.Equal(parse("2026-10-25T02:50:00+02:00")) || !rows[1].CreatedAt.Equal(parse("2026-10-25T02:00:00+01:00")) {
+		t.Fatalf("expected two records in instant order, got %+v", rows)
+	}
+}
+
+func TestHistoryPreservesSubMillisecondBounds(t *testing.T) {
+	db, _ := setupTestDB(t)
+	defer db.Close()
+	base := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	for _, offset := range []time.Duration{100 * time.Microsecond, 200 * time.Microsecond, 300 * time.Microsecond} {
+		if err := db.SaveRecord(&MonitorRecord{CreatedAt: base.Add(offset), Target: "example.com", LatencyMs: 2}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := db.GetHistory("example.com", base.Add(150*time.Microsecond), base.Add(250*time.Microsecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || !rows[0].CreatedAt.Equal(base.Add(200*time.Microsecond)) {
+		t.Fatalf("expected exact sub-millisecond bounds, got %+v", rows)
+	}
+}
