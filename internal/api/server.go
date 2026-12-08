@@ -424,14 +424,24 @@ func (s *Server) handleHistory(c *gin.Context) {
 	end := time.Now()
 	start := end.Add(-6 * time.Hour)
 	if startStr != "" {
-		if parsed, err := time.Parse(time.RFC3339, startStr); err == nil {
-			start = parsed
+		parsed, err := time.Parse(time.RFC3339Nano, startStr)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid start timestamp"})
+			return
 		}
+		start = parsed
 	}
 	if endStr != "" {
-		if parsed, err := time.Parse(time.RFC3339, endStr); err == nil {
-			end = parsed
+		parsed, err := time.Parse(time.RFC3339Nano, endStr)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid end timestamp"})
+			return
 		}
+		end = parsed
+	}
+	if start.After(end) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "start must not be after end"})
+		return
 	}
 
 	records, err := s.db.GetHistory(target, start, end)

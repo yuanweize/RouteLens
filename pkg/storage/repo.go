@@ -18,7 +18,7 @@ func (d *DB) GetHistory(target string, start, end time.Time) ([]MonitorRecord, e
 
 	err := d.conn.Model(&MonitorRecord{}).
 		Select("id, created_at, target, latency_ms, packet_loss, speed_up, speed_down"). // Exclude TraceJson
-		Where("target = ? AND created_at BETWEEN ? AND ?", target, start, end).
+		Where("target = ? AND created_at BETWEEN ? AND ?", target, start.Local(), end.Local()).
 		Order("created_at asc").
 		Find(&records).Error
 
@@ -134,12 +134,13 @@ func (d *DB) CreateTarget(t *Target) error {
 }
 
 // UpdateTarget updates an existing target by ID.
-// Only updates non-zero fields to avoid overwriting with defaults.
+// Update the editable fields explicitly, including false and empty values.
+// Probe errors are managed separately by the monitoring service.
 func (d *DB) UpdateTarget(t *Target) error {
 	if t.ID == 0 {
 		return fmt.Errorf("cannot update target without ID")
 	}
-	return d.conn.Model(t).Updates(t).Error
+	return d.conn.Model(t).Select("name", "address", "desc", "enabled", "probe_type", "probe_config").Updates(t).Error
 }
 
 // SaveTarget creates or updates a target based on whether ID is set.
