@@ -11,10 +11,13 @@ LDFLAGS := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.dat
 BUILD_DIR := build
 BINARY_NAME := routelens
 
-.PHONY: all build build-linux build-darwin build-windows clean test frontend version help
+.PHONY: all build build-linux build-linux-arm64 build-darwin build-windows build-all clean test frontend version help prepare-version
 
 # Default target
-all: frontend build
+all: build
+
+prepare-version:
+	cp .github/.release-please-manifest.json cmd/server/version.json
 
 # Show current version
 version:
@@ -23,31 +26,31 @@ version:
 	@echo "Date:    $(DATE)"
 
 # Build for current platform
-build:
+build: frontend prepare-version
 	@echo "Building $(BINARY_NAME) v$(VERSION) for current platform..."
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME) ./cmd/server
 	@echo "Built: $(BUILD_DIR)/$(BINARY_NAME)"
 
 # Build for Linux amd64
-build-linux:
+build-linux: frontend prepare-version
 	@echo "Building $(BINARY_NAME) v$(VERSION) for Linux amd64..."
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME)_linux ./cmd/server
 	@echo "Built: $(BUILD_DIR)/$(BINARY_NAME)_linux"
 
 # Build for Linux arm64
-build-linux-arm64:
+build-linux-arm64: frontend prepare-version
 	@echo "Building $(BINARY_NAME) v$(VERSION) for Linux arm64..."
 	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME)_linux_arm64 ./cmd/server
 	@echo "Built: $(BUILD_DIR)/$(BINARY_NAME)_linux_arm64"
 
 # Build for macOS
-build-darwin:
+build-darwin: frontend prepare-version
 	@echo "Building $(BINARY_NAME) v$(VERSION) for macOS..."
 	GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME)_darwin ./cmd/server
 	@echo "Built: $(BUILD_DIR)/$(BINARY_NAME)_darwin"
 
 # Build for Windows
-build-windows:
+build-windows: frontend prepare-version
 	@echo "Building $(BINARY_NAME) v$(VERSION) for Windows..."
 	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME).exe ./cmd/server
 	@echo "Built: $(BUILD_DIR)/$(BINARY_NAME).exe"
@@ -59,12 +62,12 @@ build-all: build-linux build-linux-arm64 build-darwin build-windows
 # Build frontend
 frontend:
 	@echo "Building frontend..."
-	cd web && npm install && npm run build
+	cd web && npm ci && npm run build
 	@echo "Frontend built successfully!"
 
 # Run tests
-test:
-	go test -v ./...
+test: frontend prepare-version
+	go test -v ./cmd/... ./internal/... ./pkg/... ./web
 
 # Clean build artifacts
 clean:

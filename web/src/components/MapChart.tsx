@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import ReactECharts from 'echarts-for-react';
 import * as echarts from 'echarts';
+import type { TraceResponse, TraceHop } from '../api';
 import axios from 'axios';
 import { useTranslation } from 'react-i18next';
 import { Spin, Button, Result, Tooltip } from 'antd';
 import { ReloadOutlined, CompressOutlined } from '@ant-design/icons';
 
 interface MapChartProps {
-  trace?: any;
+  trace?: TraceResponse | null;
   isDark: boolean;
 }
 
@@ -27,14 +28,14 @@ const MapChart: React.FC<MapChartProps> = ({ trace, isDark }) => {
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const echartsRef = useRef<any>(null);
+  const echartsRef = useRef<ReactECharts>(null);
   const { i18n } = useTranslation();
 
   const fetchMap = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      let geoData: any;
+      let geoData: Parameters<typeof echarts.registerMap>[1];
       try {
         // Priority 1: Local bundled geojson
         const res = await axios.get('/world.json', { timeout: 8000 });
@@ -54,9 +55,9 @@ const MapChart: React.FC<MapChartProps> = ({ trace, isDark }) => {
       }
       echarts.registerMap('world', geoData);
       setReady(true);
-    } catch (err: any) {
+    } catch (err) {
       console.error('Failed to load world map:', err);
-      setError(err?.message || 'Failed to load world map data');
+      setError(err instanceof Error ? err.message : 'Failed to load world map data');
     } finally {
       setLoading(false);
     }
@@ -66,20 +67,9 @@ const MapChart: React.FC<MapChartProps> = ({ trace, isDark }) => {
     fetchMap();
   }, [fetchMap]);
 
-  const traceData = useMemo(() => {
-    if (!trace) return null;
-    if (typeof trace === 'string') {
-      try {
-        return JSON.parse(trace);
-      } catch {
-        return null;
-      }
-    }
-    return trace;
-  }, [trace]);
 
   // Helper to format localized location name
-  const getLocalizedName = useCallback((h: any) => {
+  const getLocalizedName = useCallback((h: TraceHop) => {
     const lang = i18n.language;
     if (lang === 'zh-CN' || lang === 'zh') {
       return h.city || h.subdiv || h.country || h.host || h.ip;
@@ -89,8 +79,8 @@ const MapChart: React.FC<MapChartProps> = ({ trace, isDark }) => {
 
   // Cluster co-located hops to prevent stacking multiple big circles on the same spot
   const clusteredNodes = useMemo(() => {
-    const hops = traceData?.hops || [];
-    const validHops = hops.filter((h: any) => {
+    const hops = trace?.hops || [];
+    const validHops = hops.filter((h: TraceHop) => {
       const lon = h.lon ?? h.longitude;
       const lat = h.lat ?? h.latitude;
       return Number.isFinite(lon) && Number.isFinite(lat) && (lon !== 0 || lat !== 0);
@@ -100,9 +90,10 @@ const MapChart: React.FC<MapChartProps> = ({ trace, isDark }) => {
 
     const map = new Map<string, ClusteredNode>();
 
-    validHops.forEach((h: any) => {
+    validHops.forEach((h: TraceHop) => {
       const lon = h.lon ?? h.longitude;
       const lat = h.lat ?? h.latitude;
+      if (typeof lon !== 'number' || typeof lat !== 'number') return;
       // Key with ~10km precision to group co-located gateway hops
       const key = `${lon.toFixed(1)}_${lat.toFixed(1)}`;
       const latVal = h.latency_last_ms || h.latency_avg_ms || h.latency_ms || 0;
@@ -139,7 +130,7 @@ const MapChart: React.FC<MapChartProps> = ({ trace, isDark }) => {
       list[list.length - 1].isEnd = true;
     }
     return list;
-  }, [traceData, getLocalizedName]);
+  }, [trace, getLocalizedName]);
 
   // Calculate bounding box for auto-zoom
   const boundingBox = useMemo(() => {
@@ -207,7 +198,7 @@ const MapChart: React.FC<MapChartProps> = ({ trace, isDark }) => {
   // Line segments between clustered sequential nodes
   const segments = useMemo(() => {
     if (clusteredNodes.length < 2) return [];
-    const segs: any[] = [];
+    const segs: { name: string; coords: [number, number][]; lineStyle: {color: string} }[] = [];
     for (let i = 0; i < clusteredNodes.length - 1; i++) {
       const curr = clusteredNodes[i];
       const next = clusteredNodes[i + 1];
@@ -275,28 +266,28 @@ const MapChart: React.FC<MapChartProps> = ({ trace, isDark }) => {
         backgroundColor: isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.95)',
         borderColor: isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.1)',
         textStyle: { color: isDark ? '#f8fafc' : '#0f172a', fontSize: 12 },
-        formatter: (params: any) => {
+        formatter: (params: {seriesType?: string; name?: string; data?: unknown}) => {
           if (params.seriesType === 'effectScatter' || params.seriesType === 'scatter') {
             const data = params.data as ClusteredNode;
-            if (!data) return params.name;
+            if (!data) return echarts.format.encodeHTML(String(params.name ?? ''));
             const hopRange = data.hops.length > 1 ? `#${data.firstHop} - #${data.lastHop}` : `#${data.firstHop}`;
             const precisionLabel = precisionLabels[data.precision] || precisionLabels.country;
             const role = data.isStart ? (isZh ? ' [起点]' : ' [Origin]') : data.isEnd ? (isZh ? ' [终点]' : ' [Destination]') : '';
             return `
               <div style="font-weight: 600; margin-bottom: 4px; color: ${isDark ? '#38bdf8' : '#0284c7'}">
-                ${data.name} ${role}
+                ${echarts.format.encodeHTML(String(data.name ?? ''))} ${role}
               </div>
               <div style="font-size: 11px; line-height: 1.6;">
-                ${isZh ? '跳数' : 'Hop'}: <b>${hopRange}</b><br/>
+                ${isZh ? '跳数' : 'Hop'}: <b>${echarts.format.encodeHTML(hopRange)}</b><br/>
                 ${isZh ? '延迟' : 'Latency'}: <b>${data.latency.toFixed(1)} ms</b><br/>
                 ${isZh ? '精度' : 'Precision'}: ${precisionLabel}
               </div>
             `;
           }
           if (params.seriesType === 'lines') {
-            return params.name;
+            return echarts.format.encodeHTML(String(params.name ?? ''));
           }
-          return params.name;
+          return echarts.format.encodeHTML(String(params.name ?? ''));
         },
       },
       geo: {
@@ -358,7 +349,7 @@ const MapChart: React.FC<MapChartProps> = ({ trace, isDark }) => {
           },
           label: {
             ...labelStyle,
-            formatter: (params: any) => params.data?.name || '',
+            formatter: (params: {seriesType?: string; name?: string; data?: unknown}) => (params.data as ClusteredNode | undefined)?.name || '',
           },
           labelLayout: { hideOverlap: true, moveOverlap: 'shiftY' },
           data: transitNodes.map((n) => ({
@@ -378,7 +369,7 @@ const MapChart: React.FC<MapChartProps> = ({ trace, isDark }) => {
           },
           symbolSize: 8,
           itemStyle: {
-            color: (params: any) => {
+            color: (params: {seriesType?: string; name?: string; data?: unknown}) => {
               const d = params.data as ClusteredNode;
               if (d?.isStart) return '#10b981'; // Green for origin
               return colorForLatency(d?.latency ?? 0); // Dynamic for destination
@@ -390,7 +381,7 @@ const MapChart: React.FC<MapChartProps> = ({ trace, isDark }) => {
             ...labelStyle,
             fontSize: 12,
             fontWeight: 600,
-            formatter: (params: any) => {
+            formatter: (params: {seriesType?: string; name?: string; data?: unknown}) => {
               const d = params.data as ClusteredNode;
               const rolePrefix = d?.isStart ? '● ' : '★ ';
               return `${rolePrefix}${d?.name || ''}`;
@@ -439,7 +430,7 @@ const MapChart: React.FC<MapChartProps> = ({ trace, isDark }) => {
         <>
           <ReactECharts
             ref={echartsRef}
-            key={traceData?.target || 'trace-map'}
+            key={trace?.target || 'trace-map'}
             option={option}
             style={{ height: '100%', width: '100%' }}
             notMerge={true}

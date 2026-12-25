@@ -41,6 +41,7 @@ jobs:
         cd web
         npm ci
         npm run build
+        npm run lint
 
     - name: Set up Go
       uses: actions/setup-go@v5
@@ -58,7 +59,7 @@ jobs:
       run: cp .github/.release-please-manifest.json cmd/server/version.json
 
     - name: Build
-      run: go build -v ./...
+      run: go build -v ./cmd/... ./internal/... ./pkg/... ./web
 
     - name: Test
-      run: go test -v ./...
+      run: go test -v ./cmd/... ./internal/... ./pkg/... ./web

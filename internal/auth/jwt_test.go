@@ -110,3 +110,35 @@ func TestExpiredToken(t *testing.T) {
 		t.Fatalf("expected status 401 for expired token, got %d", w.Code)
 	}
 }
+
+func TestTokenRequiresHS256ExpirationAndSubject(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(AuthMiddleware())
+	r.GET("/protected", func(c *gin.Context) { c.Status(http.StatusOK) })
+	exp := time.Now().Add(time.Hour).Unix()
+	for _, tc := range []struct {
+		name   string
+		method jwt.SigningMethod
+		claims jwt.MapClaims
+	}{
+		{"missing exp", jwt.SigningMethodHS256, jwt.MapClaims{"sub": "admin"}},
+		{"missing sub", jwt.SigningMethodHS256, jwt.MapClaims{"exp": exp}},
+		{"blank sub", jwt.SigningMethodHS256, jwt.MapClaims{"exp": exp, "sub": " "}},
+		{"wrong algorithm", jwt.SigningMethodHS384, jwt.MapClaims{"exp": exp, "sub": "admin"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			token, err := jwt.NewWithClaims(tc.method, tc.claims).SignedString(secretKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			res := httptest.NewRecorder()
+			r.ServeHTTP(res, req)
+			if res.Code != http.StatusUnauthorized {
+				t.Fatalf("got %d", res.Code)
+			}
+		})
+	}
+}

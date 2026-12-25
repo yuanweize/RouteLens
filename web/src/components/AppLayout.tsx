@@ -95,9 +95,9 @@ const AppLayout: React.FC<AppLayoutProps> = ({ children, isDark, onToggleTheme }
         setUpdating(false);
         setUpdateProgress(0);
       }
-    } catch (e: any) {
+    } catch (e) {
       clearInterval(progressInterval);
-      message.error(e?.message || 'Update failed');
+      message.error(e instanceof Error ? e.message : 'Update failed');
       setUpdating(false);
       setUpdateProgress(0);
     }

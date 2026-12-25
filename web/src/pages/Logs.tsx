@@ -5,7 +5,7 @@ import { useRequest } from 'ahooks';
 import { useTranslation } from 'react-i18next';
 import { getLogs } from '../api';
 import type { LogEntry } from '../api';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../context/theme';
 
 const levelColors: Record<string, string> = {
   DEBUG: 'default',
@@ -33,7 +33,6 @@ const Logs: React.FC = () => {
   // Auto-refresh logic with countdown
   useEffect(() => {
     if (!autoRefresh) {
-      setCountdown(100);
       return;
     }
 
@@ -87,7 +86,7 @@ const Logs: React.FC = () => {
             <Switch
               size="small"
               checked={autoRefresh}
-              onChange={setAutoRefresh}
+              onChange={(enabled) => { setAutoRefresh(enabled); setCountdown(100); }}
             />
           </Space>
           {autoRefresh && (

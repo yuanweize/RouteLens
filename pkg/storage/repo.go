@@ -236,10 +236,20 @@ func (d *DB) SaveUser(u *User) error {
 	return d.conn.Save(u).Error
 }
 
-func (d *DB) HasAnyUser() bool {
+// CreateFirstUser atomically creates the sole initial administrator.
+// SQLite serializes the single write statement even across concurrent requests.
+func (d *DB) CreateFirstUser(u *User) (bool, error) {
+	result := d.conn.Exec(
+		"INSERT INTO users (created_at, username, password) SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)",
+		time.Now().UTC(), u.Username, u.Password,
+	)
+	return result.RowsAffected == 1, result.Error
+}
+
+func (d *DB) HasAnyUser() (bool, error) {
 	var count int64
-	d.conn.Model(&User{}).Count(&count)
-	return count > 0
+	err := d.conn.Model(&User{}).Count(&count).Error
+	return count > 0, err
 }
 
 // --- Database Management ---

@@ -2,12 +2,23 @@
 
 ## Supported Versions
 
-Only the latest stable release line (v2.3.x) of RouteLens receives security updates.
+Only the latest stable release line (v2.4.x) of RouteLens receives security updates.
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 2.3.x   | :white_check_mark: |
-| < 2.3   | :x:                |
+| 2.4.x   | :white_check_mark: |
+| < 2.4   | :x:                |
+
+## Deployment security
+
+RouteLens is a single-administrator self-hosted application. Complete first-time
+setup through a trusted network; use HTTPS behind a reverse proxy or private
+VPN and restrict access to the management interface. Set a random JWT secret
+and protect the SQLite database and its backups with filesystem permissions.
+SSH target credentials are stored in the database; diagnostic SSH connections
+currently do not verify server host keys. Use dedicated least-privilege
+measurement accounts over a trusted network, not production administrator keys.
+Host-key verification remains a separate compatibility-sensitive improvement.
 
 ## Reporting a Vulnerability
 

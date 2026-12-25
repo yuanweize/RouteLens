@@ -2,9 +2,11 @@ import React, { useState, useMemo } from 'react';
 import ReactECharts from 'echarts-for-react';
 import { Segmented, Empty } from 'antd';
 import { useTranslation } from 'react-i18next';
+import type { HistoryRecord } from '../api';
+interface TooltipPoint { dataIndex?: number; marker: string; seriesName: string; value: number }
 
 interface MetricsChartProps {
-  history: any[];
+  history: HistoryRecord[];
   isDark: boolean;
 }
 
@@ -53,8 +55,8 @@ const MetricsChart: React.FC<MetricsChartProps> = ({ history, isDark }) => {
 
   const currentDataset = metricMode === 'latency' ? pingHistory : speedHistory;
 
-  const times = currentDataset.map((h) => formatTime(h.created_at || h.CreatedAt));
-  const fullTimes = currentDataset.map((h) => formatFullTime(h.created_at || h.CreatedAt));
+  const times = currentDataset.map((h) => formatTime(h.created_at || h.CreatedAt || ''));
+  const fullTimes = currentDataset.map((h) => formatFullTime(h.created_at || h.CreatedAt || ''));
 
   const option = useMemo(() => {
     if (metricMode === 'latency') {
@@ -65,11 +67,11 @@ const MetricsChart: React.FC<MetricsChartProps> = ({ history, isDark }) => {
         backgroundColor: 'transparent',
         tooltip: { 
           trigger: 'axis',
-          formatter: (params: any) => {
+          formatter: (params: TooltipPoint[]) => {
             const idx = params[0]?.dataIndex;
             if (idx === undefined) return '';
             let result = `<div style="font-weight:600;margin-bottom:4px">${fullTimes[idx]}</div>`;
-            params.forEach((p: any) => {
+            params.forEach((p: TooltipPoint) => {
               const unit = p.seriesName === 'Latency' ? ' ms' : ' %';
               result += `<div>${p.marker} ${p.seriesName}: <b>${p.value.toFixed(1)}${unit}</b></div>`;
             });
@@ -128,11 +130,11 @@ const MetricsChart: React.FC<MetricsChartProps> = ({ history, isDark }) => {
         backgroundColor: 'transparent',
         tooltip: { 
           trigger: 'axis',
-          formatter: (params: any) => {
+          formatter: (params: TooltipPoint[]) => {
             const idx = params[0]?.dataIndex;
             if (idx === undefined) return '';
             let result = `<div style="font-weight:600;margin-bottom:4px">${fullTimes[idx]}</div>`;
-            params.forEach((p: any) => {
+            params.forEach((p: TooltipPoint) => {
               result += `<div>${p.marker} ${p.seriesName}: <b>${p.value.toFixed(2)} Mbps</b></div>`;
             });
             return result;

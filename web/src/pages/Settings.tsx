@@ -118,7 +118,7 @@ const Settings: React.FC = () => {
       } else {
         message.error(result.message || t('settings.geoipUpdateFailed'));
       }
-    } catch (e) {
+    } catch {
       message.error(t('settings.geoipUpdateFailed') || 'Failed to update GeoIP database');
     } finally {
       setUpdatingGeoIP(false);
@@ -135,7 +135,7 @@ const Settings: React.FC = () => {
       } else {
         message.success(t('settings.onLatestVersion'));
       }
-    } catch (e) {
+    } catch {
       message.error(t('settings.updateFailed'));
     } finally {
       setCheckingUpdate(false);
@@ -166,9 +166,9 @@ const Settings: React.FC = () => {
         setUpdating(false);
         setUpdateProgress(0);
       }
-    } catch (e: any) {
+    } catch (e) {
       clearInterval(progressInterval);
-      message.error(e?.message || t('settings.updateFailed'));
+      message.error(e instanceof Error ? e.message : t('settings.updateFailed'));
       setUpdating(false);
       setUpdateProgress(0);
     }
@@ -180,7 +180,7 @@ const Settings: React.FC = () => {
       const result = await cleanDatabase(dbStats?.retention_days || 30);
       message.success(t('settings.dbCleanSuccess', { count: result.deleted }) || `Deleted ${result.deleted} old records`);
       fetchDatabaseStats();
-    } catch (e) {
+    } catch {
       message.error(t('settings.dbCleanFailed') || 'Failed to clean database');
     } finally {
       setCleaning(false);
@@ -193,7 +193,7 @@ const Settings: React.FC = () => {
       await vacuumDatabase();
       message.success(t('settings.dbVacuumSuccess') || 'Database optimized successfully');
       fetchDatabaseStats();
-    } catch (e) {
+    } catch {
       message.error(t('settings.dbVacuumFailed') || 'Failed to optimize database');
     } finally {
       setVacuuming(false);
@@ -207,7 +207,7 @@ const Settings: React.FC = () => {
       const result = await saveSettings(values);
       setSettings(result);
       message.success(t('settings.settingsSaved') || 'Settings saved');
-    } catch (e) {
+    } catch {
       message.error(t('settings.settingsSaveFailed') || 'Failed to save settings');
     } finally {
       setSavingSettings(false);
