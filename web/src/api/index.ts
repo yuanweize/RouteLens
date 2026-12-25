@@ -12,6 +12,58 @@ export interface Target {
   last_error_at?: string;
 }
 
+// The API returns snake_case fields; legacy records may use Go field names.
+export interface HistoryRecord {
+  created_at?: string;
+  CreatedAt?: string;
+  latency_ms?: number;
+  LatencyMs?: number;
+  packet_loss?: number;
+  PacketLoss?: number;
+  speed_down?: number;
+  SpeedDown?: number;
+  speed_up?: number;
+  SpeedUp?: number;
+}
+export interface TraceHop {
+  hop: number;
+  host?: string;
+  ip: string;
+  loss: number;
+  asn?: string;
+  city?: string;
+  subdiv?: string;
+  country?: string;
+  city_en?: string;
+  subdiv_en?: string;
+  country_en?: string;
+  isp?: string;
+  lat?: number;
+  lon?: number;
+  latitude?: number;
+  longitude?: number;
+  latency_ms?: number;
+  latency_last_ms?: number;
+  latency_avg_ms?: number;
+  latency_best_ms?: number;
+  latency_worst_ms?: number;
+  geo_precision?: string;
+}
+export interface TraceResponse {
+  target: string;
+  hops: TraceHop[];
+  truncated?: boolean;
+}
+
+export function parseTrace(value: TraceResponse | string | null): TraceResponse | null {
+  try {
+    const trace = typeof value === 'string' ? JSON.parse(value) as TraceResponse : value;
+    return trace && Array.isArray(trace.hops) ? trace : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface LogEntry {
   timestamp: string;
   level: 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
@@ -30,16 +82,17 @@ export const setupAdmin = (data: { username: string; password: string }) => requ
 export const updatePassword = (data: { old_password?: string; new_password: string }) => 
   request.post('/api/v1/user/password', data);
 
-export const getTargets = () => request.get<Target[]>('/api/v1/targets');
+export const getTargets = async () => (await request.get<Target[] | null>('/api/v1/targets')) ?? [];
 
 export const saveTarget = (target: Target) => request.post<Target>('/api/v1/targets', target);
 
 export const deleteTarget = (id: number) => request.delete(`/api/v1/targets/${id}`);
 
-export const getHistory = (params: { target: string; start?: string; end?: string }) => request.get('/api/v1/history', { params });
+export const getHistory = async (params: { target: string; start?: string; end?: string }) =>
+  (await request.get<HistoryRecord[] | null>('/api/v1/history', { params })) ?? [];
 
 export const getLatestTrace = (target: string, lang?: string) =>
-  request.get('/api/v1/trace', { params: { target, lang } });
+  request.get<TraceResponse | string>('/api/v1/trace', { params: { target, lang } });
 
 export const triggerProbe = (payload?: { target?: string }) => request.post('/api/v1/probe', payload || {});
 

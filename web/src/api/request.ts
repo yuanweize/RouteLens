@@ -1,4 +1,5 @@
 import axios from 'axios';
+import type { AxiosRequestConfig } from 'axios';
 import { message } from 'antd';
 
 const instance = axios.create({
@@ -42,10 +43,10 @@ instance.interceptors.response.use(
 );
 
 const request = {
-  get: <T = any>(url: string, config?: any) => instance.get<T, T>(url, config),
-  post: <T = any>(url: string, data?: any, config?: any) => instance.post<T, T>(url, data, config),
-  put: <T = any>(url: string, data?: any, config?: any) => instance.put<T, T>(url, data, config),
-  delete: <T = any>(url: string, config?: any) => instance.delete<T, T>(url, config),
+  get: <T = unknown>(url: string, config?: AxiosRequestConfig) => instance.get<T, T>(url, config),
+  post: <T = unknown>(url: string, data?: unknown, config?: AxiosRequestConfig) => instance.post<T, T>(url, data, config),
+  put: <T = unknown>(url: string, data?: unknown, config?: AxiosRequestConfig) => instance.put<T, T>(url, data, config),
+  delete: <T = unknown>(url: string, config?: AxiosRequestConfig) => instance.delete<T, T>(url, config),
 };
 
 export default request;

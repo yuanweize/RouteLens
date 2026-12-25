@@ -51,6 +51,7 @@ func readVersionFromManifest() string {
 
 func main() {
 	rootCmd := cli.NewRootCmd(runServer)
+	rootCmd.Version = version
 	if err := rootCmd.Execute(); err != nil {
 		log.Fatal(err)
 	}

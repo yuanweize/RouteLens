@@ -35,7 +35,7 @@
 | **Agentless Monitoring** | High-precision ICMP ping, full MTR traceroute, and SSH-based bandwidth probing — zero target agents needed |
 | **Spatial Clustering Map** | Intelligent Geo-clustering for transit hops, anti-collision labels, dark glassmorphism styling, and dynamic pulse arcs |
 | **Full MTR Hop Observability** | Complete breakdown of every hop: IP/hostname, geo location, ISP/carrier, ASN, packet loss, and latency quartiles (Last/Avg/Best/Worst) |
-| **Secure by Design** | Strict JWT authentication, brute-force rate limiter (5/min), in-memory SSH keys, original password verification, and command injection guards |
+| **Secure by Design** | Strict JWT authentication, brute-force rate limiter (5/min), SSH credential configuration (see [deployment security](SECURITY.md)), original password verification, and command injection guards |
 | **Precision GeoIP Dual-Engine**| MaxMind GeoLite2 City + ip2region for sub-city accuracy across 3,000+ cities with mirror fallback |
 | **Historical Metrics & Telemetry**| Time-series charts for latency, loss rate, and bandwidth trends with synchronized auto-refresh |
 | **Single Binary Delivery** | Embedded SPA assets, pure Go SQLite driver, zero runtime CGO dependencies, systemd ready |

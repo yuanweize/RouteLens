@@ -4,11 +4,11 @@ import { CheckCircleOutlined, CloseCircleOutlined, MinusCircleOutlined } from '@
 import type { ColumnsType } from 'antd/es/table';
 import { useRequest } from 'ahooks';
 import { useTranslation } from 'react-i18next';
-import { getHistory, getLatestTrace, getTargets } from '../api';
-import type { Target } from '../api';
+import { getHistory, getLatestTrace, getTargets, parseTrace } from '../api';
+import type { Target, TraceHop, TraceResponse } from '../api';
 import MapChart from '../components/MapChart';
 import MetricsChart from '../components/MetricsChart';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../context/theme';
 
 interface HopRow {
   key: number;
@@ -31,10 +31,10 @@ interface HopRow {
 const Dashboard: React.FC = () => {
   const { isDark } = useTheme();
   const { t, i18n } = useTranslation();
-  const [selectedTarget, setSelectedTarget] = useState<string>('');
-  const [trace, setTrace] = useState<any>(null);
+  const [preferredTarget, setSelectedTarget] = useState<string>('');
+  const [trace, setTrace] = useState<TraceResponse | string | null>(null);
   const [timeRange, setTimeRange] = useState<number>(1); // hours (default 1h)
-  const [countdown, setCountdown] = useState<number>(0);
+  const [countdown, setCountdown] = useState<number>(15);
 
   // Calculate polling interval based on time range (shorter range = faster refresh)
   const pollingInterval = useMemo(() => {
@@ -57,6 +57,8 @@ const Dashboard: React.FC = () => {
   ];
 
   const { data: targets = [] } = useRequest(getTargets);
+  const selectedTarget = targets.some(target => target.address === preferredTarget)
+    ? preferredTarget : targets[0]?.address ?? '';
 
   // Find the selected target metadata (for error display)
   const selectedMeta: Target | undefined = useMemo(
@@ -64,15 +66,8 @@ const Dashboard: React.FC = () => {
     [targets, selectedTarget]
   );
 
-  useEffect(() => {
-    if (targets.length > 0 && !selectedTarget) {
-      setSelectedTarget(targets[0].address);
-    }
-  }, [targets, selectedTarget]);
-
   // Countdown timer for refresh indicator
   useEffect(() => {
-    setCountdown(pollingInterval / 1000);
     const interval = setInterval(() => {
       setCountdown((prev) => (prev <= 1 ? pollingInterval / 1000 : prev - 1));
     }, 1000);
@@ -110,7 +105,7 @@ const Dashboard: React.FC = () => {
 
   // Filter out pure speed records (which have 0ms latency and 0% loss) from ping stats
   const pingRecords = useMemo(() => {
-    return history.filter((h: any) => {
+    return history.filter((h) => {
       const lat = h.latency_ms ?? h.LatencyMs ?? 0;
       const loss = h.packet_loss ?? h.PacketLoss ?? 0;
       const down = h.speed_down ?? h.SpeedDown ?? 0;
@@ -123,14 +118,14 @@ const Dashboard: React.FC = () => {
   }, [history]);
 
   const avgLatency = pingRecords.length
-    ? pingRecords.reduce((sum: number, h: any) => sum + (h.latency_ms || h.LatencyMs || 0), 0) / pingRecords.length
+    ? pingRecords.reduce((sum: number, h) => sum + (h.latency_ms || h.LatencyMs || 0), 0) / pingRecords.length
     : 0;
   const avgLoss = pingRecords.length
-    ? pingRecords.reduce((sum: number, h: any) => sum + (h.packet_loss || h.PacketLoss || 0), 0) / pingRecords.length
+    ? pingRecords.reduce((sum: number, h) => sum + (h.packet_loss || h.PacketLoss || 0), 0) / pingRecords.length
     : 0;
   
   // Find the most recent record with speed data (speed tests run less frequently than pings)
-  const latestSpeedRecord = useMemo(() => {
+  const latestSpeedRecord = (() => {
     for (let i = history.length - 1; i >= 0; i--) {
       const h = history[i];
       const down = h.speed_down || h.SpeedDown || 0;
@@ -140,7 +135,7 @@ const Dashboard: React.FC = () => {
       }
     }
     return null;
-  }, [history]);
+  })();
 
   const lastSpeedDown = latestSpeedRecord?.down || 0;
   const lastSpeedUp = latestSpeedRecord?.up || 0;
@@ -148,7 +143,7 @@ const Dashboard: React.FC = () => {
   // Speed test status indicator
   const isSpeedEnabled = selectedMeta && selectedMeta.probe_type !== 'MODE_ICMP' && selectedMeta.probe_type !== '';
   const hasSpeedError = isSpeedEnabled && selectedMeta?.last_error;
-  const speedStatusIcon = useMemo(() => {
+  const speedStatusIcon = (() => {
     if (!isSpeedEnabled) return null;
     if (lastSpeedDown > 0) {
       return <CheckCircleOutlined style={{ color: '#52c41a', marginLeft: 8 }} />;
@@ -161,22 +156,13 @@ const Dashboard: React.FC = () => {
       );
     }
     return <MinusCircleOutlined style={{ color: '#faad14', marginLeft: 8 }} />;
-  }, [isSpeedEnabled, lastSpeedDown, hasSpeedError, selectedMeta?.last_error]);
+  })();
 
-  const traceData = useMemo(() => {
-    if (!trace) return null;
-    if (typeof trace === 'string') {
-      try {
-        return JSON.parse(trace);
-      } catch {
-        return null;
-      }
-    }
-    return trace;
-  }, [trace]);
+  const parsedTrace = useMemo(() => parseTrace(trace), [trace]);
+  const traceData = parsedTrace?.target === selectedTarget ? parsedTrace : null;
 
   // Format location based on current language
-  const formatLocation = (hop: any) => {
+  const formatLocation = (hop: TraceHop) => {
     const lang = i18n.language;
     if (lang === 'zh-CN' || lang === 'zh') {
       // Chinese: use default fields (already zh-CN or fallback)
@@ -190,14 +176,14 @@ const Dashboard: React.FC = () => {
     }
   };
 
-  const renderLatencyTag = (value: any, color?: string) => {
+  const renderLatencyTag = (value: unknown, color?: string) => {
     if (typeof value === 'number' && value > 0) {
       return <Tag color={color}>{`${value.toFixed(1)}ms`}</Tag>;
     }
     return <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('common.na')}</Typography.Text>;
   };
 
-  const renderLoss = (value: any) => {
+  const renderLoss = (value: unknown) => {
     if (typeof value === 'number') {
       const color = value > 50 ? '#ff4d4f' : value > 10 ? '#faad14' : undefined;
       return <span style={{ color }}>{value.toFixed(1)}%</span>;
@@ -205,7 +191,7 @@ const Dashboard: React.FC = () => {
     return <Typography.Text type="secondary">{t('common.na')}</Typography.Text>;
   };
 
-  const hopRows: HopRow[] = (traceData?.hops || []).map((hop: any) => {
+  const hopRows: HopRow[] = (traceData?.hops || []).map((hop: TraceHop) => {
     const isTimeout = hop.loss === 100 || hop.ip === '*' || hop.host === '???';
     return {
       key: hop.hop,
@@ -214,13 +200,13 @@ const Dashboard: React.FC = () => {
       ip: hop.ip,
       location: formatLocation(hop),
       subdiv: hop.subdiv || '',
-      isp: hop.isp,
+      isp: hop.isp || '',
       loss: hop.loss,
-      last: hop.latency_last_ms,
-      avg: hop.latency_avg_ms,
-      best: hop.latency_best_ms,
-      worst: hop.latency_worst_ms,
-      asn: hop.asn,
+      last: hop.latency_last_ms ?? 0,
+      avg: hop.latency_avg_ms ?? 0,
+      best: hop.latency_best_ms ?? 0,
+      worst: hop.latency_worst_ms ?? 0,
+      asn: hop.asn || '',
       isTimeout,
       geoPrecision: hop.geo_precision || '',
     };
@@ -242,7 +228,7 @@ const Dashboard: React.FC = () => {
     {
       title: t('hopTable.location'),
       width: 220,
-      render: (_: any, row: HopRow) => (
+      render: (_: unknown, row: HopRow) => (
         <div style={{ opacity: row.isTimeout ? 0.4 : 1 }}>
           <div>{row.location || '-'}</div>
           {row.isp && <Typography.Text type="secondary" style={{ fontSize: 11 }}>{row.isp}</Typography.Text>}
@@ -262,7 +248,7 @@ const Dashboard: React.FC = () => {
     {
       title: t('hopTable.latency'),
       width: 280,
-      render: (_: any, row: HopRow) => (
+      render: (_: unknown, row: HopRow) => (
         <Space style={{ opacity: row.isTimeout ? 0.4 : 1 }}>
           {renderLatencyTag(row.last, 'green')}
           {renderLatencyTag(row.avg, 'blue')}
@@ -350,7 +336,7 @@ const Dashboard: React.FC = () => {
               />
             }
           >
-            <MapChart trace={trace} isDark={isDark} />
+            <MapChart trace={traceData} isDark={isDark} />
           </Card>
         </Col>
         <Col xs={24} xl={9}>

@@ -31,7 +31,7 @@ const Targets: React.FC = () => {
       await saveTarget(payload);
       refresh();
       message.success(checked ? t('common.enabled') : t('common.disabled'));
-    } catch (e) {
+    } catch {
       message.error(t('common.error'));
     }
   };
@@ -54,7 +54,7 @@ const Targets: React.FC = () => {
     },
     {
       title: t('common.actions'),
-      render: (_: any, record: Target) => (
+      render: (_: unknown, record: Target) => (
         <Space>
           <Button type="link" onClick={() => onEdit(record)}>{t('common.edit')}</Button>
           <Popconfirm
@@ -126,7 +126,7 @@ const Targets: React.FC = () => {
     return false;
   };
 
-  const buildProbeConfig = (values: any) => {
+  const buildProbeConfig = (values: {probe_type: string; http_url?: string; ssh_user?: string; ssh_password?: string; ssh_key_text?: string; ssh_port?: number | string; iperf_port?: number | string}) => {
     switch (values.probe_type) {
       case 'MODE_HTTP':
         return JSON.stringify({ url: values.http_url || '' });

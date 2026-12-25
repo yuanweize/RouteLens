@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -38,8 +39,12 @@ func cleanSSHKeyInConfig(configJSON string) string {
 		return configJSON // Return as-is if not valid JSON
 	}
 
-	// Clean ssh_key field if present
-	if key, ok := config["ssh_key"].(string); ok && key != "" {
+	// Current UI/monitor use key_text; normalize the legacy ssh_key name too.
+	for _, field := range []string{"key_text", "ssh_key"} {
+		key, ok := config[field].(string)
+		if !ok || key == "" {
+			continue
+		}
 		// Replace \r\n with \n, then remove any standalone \r
 		key = strings.ReplaceAll(key, "\r\n", "\n")
 		key = strings.ReplaceAll(key, "\r", "")
@@ -49,7 +54,7 @@ func cleanSSHKeyInConfig(configJSON string) string {
 		if !strings.HasSuffix(key, "\n") {
 			key += "\n"
 		}
-		config["ssh_key"] = key
+		config[field] = key
 	}
 
 	result, err := json.Marshal(config)
@@ -126,22 +131,46 @@ func (s *Server) Run(addr string) error {
 	return s.router.Run(addr)
 }
 
+// isAllowedOrigin accepts an exact HTTP(S) same-origin request or a real
+// loopback development origin, never an arbitrary hostname prefix.
+func isAllowedOrigin(origin string, req *http.Request) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" || u.User != nil || u.Path != "" ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+		(u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	scheme := "http"
+	if req.TLS != nil {
+		scheme = "https"
+	}
+	if u.Scheme == scheme && strings.EqualFold(u.Host, req.Host) {
+		return true
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Server) setupRoutes() {
-	// CORS (Strict: same-origin only, unless explicitly configured)
 	s.router.Use(func(c *gin.Context) {
 		origin := c.Request.Header.Get("Origin")
-		// Allow same-origin and localhost for dev
-		if origin == "" || strings.HasPrefix(origin, "http://localhost") || strings.HasPrefix(origin, "http://127.0.0.1") {
-			c.Writer.Header().Set("Access-Control-Allow-Origin", origin)
+		if origin != "" {
+			c.Writer.Header().Add("Vary", "Origin")
+			if isAllowedOrigin(origin, c.Request) {
+				c.Header("Access-Control-Allow-Origin", origin)
+				c.Header("Access-Control-Allow-Credentials", "true")
+				c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+				c.Header("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT, DELETE")
+			}
 		}
-		c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
-		c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-		c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT, DELETE")
-		c.Writer.Header().Set("X-Content-Type-Options", "nosniff")
-		c.Writer.Header().Set("X-Frame-Options", "DENY")
-
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("X-Frame-Options", "DENY")
 		if c.Request.Method == "OPTIONS" {
-			c.AbortWithStatus(204)
+			c.AbortWithStatus(http.StatusNoContent)
 			return
 		}
 		c.Next()
@@ -149,7 +178,12 @@ func (s *Server) setupRoutes() {
 
 	// Setup enforcement: redirect all non-static requests to /setup until admin exists
 	s.router.Use(func(c *gin.Context) {
-		if s.db.HasAnyUser() {
+		hasUser, err := s.db.HasAnyUser()
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "Unable to check setup status"})
+			return
+		}
+		if hasUser {
 			c.Next()
 			return
 		}
@@ -288,12 +322,21 @@ func (s *Server) handleLogin(c *gin.Context) {
 }
 
 func (s *Server) handleNeedSetup(c *gin.Context) {
-	hasUser := s.db.HasAnyUser()
+	hasUser, err := s.db.HasAnyUser()
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Unable to check setup status"})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"need_setup": !hasUser})
 }
 
 func (s *Server) handleSetup(c *gin.Context) {
-	if s.db.HasAnyUser() {
+	hasUser, err := s.db.HasAnyUser()
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Unable to check setup status"})
+		return
+	}
+	if hasUser {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Setup already completed"})
 		return
 	}
@@ -328,12 +371,17 @@ func (s *Server) handleSetup(c *gin.Context) {
 		Username: req.Username,
 		Password: hashed,
 	}
-	if err := s.db.SaveUser(user); err != nil {
+	created, err := s.db.CreateFirstUser(user)
+	if err != nil {
 		logging.Error("setup", "Failed to save user: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create user"})
 		return
 	}
 
+	if !created {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Setup already completed"})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"message": "Setup successful"})
 }
 

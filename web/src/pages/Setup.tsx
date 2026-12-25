@@ -12,7 +12,7 @@ import { useRequest } from 'ahooks';
 import { setupAdmin, login } from '../api';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../context/theme';
 
 const { Title, Text, Paragraph } = Typography;
 
